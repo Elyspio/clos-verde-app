@@ -48,6 +48,7 @@ public sealed class RedisOutageTests(ClusterFixture cluster) : IClassFixture<Clu
 			// The backplane cannot subscribe: the hub closes the connection, and the client retries later.
 			await using var refused = await instance.Listen("messages", "TopicChanged", Token);
 			await refused.Closed.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+			refused.Ready.IsCompleted.ShouldBeFalse();
 		}
 		finally
 		{
@@ -56,6 +57,40 @@ public sealed class RedisOutageTests(ClusterFixture cluster) : IClassFixture<Clu
 
 		using var api = instance.CreateClient(Token);
 		await RealtimeWorksAgain(instance, api);
+	}
+
+	[Fact]
+	public async Task EventsHeldDuringAnOutageAreNotDeliveredLate()
+	{
+		var mongo = cluster.NewDatabase();
+		await using var connected = cluster.Launch(mongo);
+		await connected.WaitUntilHealthy();
+		await using var topics = await connected.Listen("messages", "TopicChanged", Token);
+		await topics.Ready.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+		await cluster.PauseRedis();
+		await using var started = cluster.Launch(mongo);
+		using var api = started.CreateClient(Token);
+		var held = new List<Guid>();
+		try
+		{
+			await started.WaitUntilHealthy();
+			for (var i = 0; i < 3; i++) held.Add(await RealtimeAcrossInstancesTests.Post(api, "/api/topics", new { name = "pendant" }));
+			// Longer than the accepted delay, shorter than the connection attempt to Redis (two tries of 5 s).
+			await Task.Delay(TimeSpan.FromSeconds(7), TestContext.Current.CancellationToken);
+		}
+		finally
+		{
+			await cluster.ResumeRedis();
+		}
+
+		await Eventually.True(async () =>
+		{
+			var id = await RealtimeAcrossInstancesTests.Post(api, "/api/topics", new { name = "après" });
+			await Task.Delay(500);
+			return topics.Count(id) == 1;
+		}, TimeSpan.FromSeconds(40), "new events on the client that stayed connected");
+		held.ShouldAllBe(id => topics.Count(id) == 0);
 	}
 
 	/// <summary>Same loop as the front: reconnect until the hub answers, then expect events.</summary>
@@ -69,6 +104,7 @@ public sealed class RedisOutageTests(ClusterFixture cluster) : IClassFixture<Clu
 				await using var topics = await instance.Listen("messages", "TopicChanged", token);
 				var id = await RealtimeAcrossInstancesTests.Post(api, "/api/topics", new { name = "après" });
 				await topics.WaitFor(id, TimeSpan.FromSeconds(2));
+				topics.Ready.IsCompleted.ShouldBeTrue();
 				return true;
 			}
 			catch (Exception e) when (e is not ShouldAssertException)

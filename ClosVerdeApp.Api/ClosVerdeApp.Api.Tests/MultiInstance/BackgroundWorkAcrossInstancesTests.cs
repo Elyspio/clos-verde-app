@@ -1,6 +1,8 @@
+using System.Reflection;
 using ClosVerdeApp.Api.Abstractions.Common.Extensions;
 using ClosVerdeApp.Api.Abstractions.Interfaces.Repositories;
 using ClosVerdeApp.Api.Abstractions.Interfaces.Services;
+using ClosVerdeApp.Api.Abstractions.Models.Configuration;
 using ClosVerdeApp.Api.Abstractions.Models.Entities;
 using ClosVerdeApp.Api.Abstractions.Models.Entities.Enums;
 using ClosVerdeApp.Api.Adapters.Mongo.Injections;
@@ -10,6 +12,8 @@ using ClosVerdeApp.Api.Tests.Integration;
 using ClosVerdeApp.Api.Web.Technical.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
@@ -68,6 +72,80 @@ public sealed class BackgroundWorkAcrossInstancesTests(MongoFixture mongo)
 		var messages = first.GetRequiredService<IMessageRepository>();
 		foreach (var topicId in topicIds)
 			(await messages.GetByTopic(topicId, null, 10)).Count.ShouldBe(1);
+	}
+
+	[Fact]
+	public async Task ReservationChangedAfterTheScanReadItIsNotCancelled()
+	{
+		await using var pod = Pod(mongo.NewDatabase());
+		var reservations = pod.GetRequiredService<IReservationRepository>();
+		var now = DateTime.UtcNow;
+		var moved = await CreateExpired();
+		var cleared = await CreateExpired();
+		var expired = await CreateExpired();
+
+		await reservations.Update(moved, now.AddDays(1), now.AddDays(2), null, now.AddHours(1));
+		await reservations.ClearObjection(cleared);
+
+		(await reservations.TryAutoCancel(moved, now)).ShouldBeFalse();
+		(await reservations.TryAutoCancel(cleared, now)).ShouldBeFalse();
+		(await reservations.TryAutoCancel(expired, now)).ShouldBeTrue();
+
+		async Task<Guid> CreateExpired()
+		{
+			var user = new ReservationUserRef { Id = Guid.NewGuid(), DisplayName = "Alice" };
+			var id = (await reservations.Create(user, now.AddHours(-1), now.AddHours(1), null, ReservationStatus.Pending, now.AddHours(-1))).Id.AsGuid();
+			(await reservations.TrySetObjection(id, new ReservationObjectionEntity { User = user })).ShouldBeTrue();
+			return id;
+		}
+	}
+
+	[Fact]
+	public async Task ScannerGoesOnAfterAPassThatNeverEnds()
+	{
+		await using var pod = Pod(mongo.NewDatabase());
+		var reservations = pod.GetRequiredService<IReservationRepository>();
+		var now = DateTime.UtcNow;
+		var due = await reservations.Create(
+			new ReservationUserRef { Id = Guid.NewGuid(), DisplayName = "Alice" }, now.AddDays(1), now.AddDays(2), null, ReservationStatus.Pending, now.AddMinutes(-1));
+		var scanner = new ReservationValidationScanner(
+			FirstScanHangs.Wrap(reservations),
+			pod.GetRequiredService<IReservationRealtimePublisher>(),
+			pod.GetRequiredService<IMessageService>(),
+			new ScanEveryFiveSeconds(),
+			NullLogger<ReservationValidationScanner>.Instance) { PassTimeout = TimeSpan.FromSeconds(1) };
+
+		await scanner.StartAsync(Ct);
+		await Eventually.True(
+			async () => (await reservations.GetById(due.Id.AsGuid()))!.Validation.Status == ReservationStatus.Validated,
+			TimeSpan.FromSeconds(15), "reservation validated by the second pass");
+		await scanner.StopAsync(Ct);
+	}
+
+	/// <summary>The first read never answers, as when the node of the MongoDB primary disappears.</summary>
+	private class FirstScanHangs : DispatchProxy
+	{
+		private IReservationRepository _inner = null!;
+		private int _scans;
+
+		public static IReservationRepository Wrap(IReservationRepository inner)
+		{
+			var proxy = Create<IReservationRepository, FirstScanHangs>();
+			((FirstScanHangs)(object)proxy)._inner = inner;
+			return proxy;
+		}
+
+		protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+			method!.Name == nameof(IReservationRepository.GetPendingDue) && Interlocked.Increment(ref _scans) == 1
+				? new TaskCompletionSource<List<ReservationEntity>>().Task
+				: method.Invoke(_inner, args);
+	}
+
+	private sealed class ScanEveryFiveSeconds : IOptionsMonitor<ReservationOptions>
+	{
+		public ReservationOptions CurrentValue { get; } = new() { ScannerInterval = TimeSpan.FromSeconds(5) };
+		public ReservationOptions Get(string? name) => CurrentValue;
+		public IDisposable? OnChange(Action<ReservationOptions, string?> listener) => null;
 	}
 
 	private static ServiceProvider Pod(Microsoft.Extensions.Configuration.IConfiguration configuration)

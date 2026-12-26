@@ -16,7 +16,8 @@ const retryDelay = () => 1_000 + Math.random() * 4_000;
  * - `withAutomaticReconnect` is not used: it does not cover the first start, gives up after 42 s, and
  *   stops for good when the server closes the connection itself, as it does while Redis is unreachable.
  *
- * @param onResync called once connected again, or late: events may have been missed, reload the data.
+ * @param onResync called once events flow again after a failure or a loss: some may have been missed, reload the data.
+ *   Waits for the `Ready` message of the hub, since the server accepts connections that it then closes while Redis is down.
  */
 export function openHub(path: string, subscribe: (connection: signalR.HubConnection) => void, onResync: () => void): () => void {
 	const connection = new signalR.HubConnectionBuilder()
@@ -38,10 +39,7 @@ export function openHub(path: string, subscribe: (connection: signalR.HubConnect
 			await connection.start();
 		} catch {
 			connectLater();
-			return;
 		}
-		if (closed) return;
-		if (mayHaveMissedEvents) onResync();
 	};
 
 	const connectLater = () => {
@@ -51,6 +49,11 @@ export function openHub(path: string, subscribe: (connection: signalR.HubConnect
 	};
 
 	subscribe(connection);
+	connection.on("Ready", () => {
+		if (closed || !mayHaveMissedEvents) return;
+		mayHaveMissedEvents = false;
+		onResync();
+	});
 	connection.onclose(connectLater);
 	void connect();
 

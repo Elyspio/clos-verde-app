@@ -88,9 +88,12 @@ public static class ApiExtentions
 				// SignalR subscribes once, right after its first connection. If Redis is down at that moment the
 				// connection must fail, so that the next client retries it, instead of staying without subscription.
 				options.Configuration.AbortOnConnectFail = true;
+				// Notices within seconds that the node of the Redis master is gone, instead of after a minute.
+				options.Configuration.KeepAlive = 5;
 			});
 		}
 
+		services.AddSingleton(typeof(BestEffortBroadcaster<,>));
 		services.AddSingleton<IReservationRealtimePublisher, ReservationHubPublisher>();
 		services.AddSingleton<IMessageRealtimePublisher, MessageHubPublisher>();
 		services.AddSingleton<IFeedbackRealtimePublisher, FeedbackHubPublisher>();

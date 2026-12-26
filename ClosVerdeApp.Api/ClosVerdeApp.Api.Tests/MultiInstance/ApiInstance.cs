@@ -145,6 +145,9 @@ public sealed class HubListener : IAsyncDisposable
 			return Task.CompletedTask;
 		};
 		Closed = closed.Task;
+		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		connection.On("Ready", () => ready.TrySetResult());
+		Ready = ready.Task;
 		// ReadReceiptUpdated carries two arguments, every other event a single object.
 		if (eventName == "ReadReceiptUpdated")
 			connection.On<JsonElement, JsonElement>(eventName, (topicId, at) => _events.Enqueue($"{topicId} {at}"));
@@ -154,6 +157,9 @@ public sealed class HubListener : IAsyncDisposable
 
 	/// <summary>Completes when the server closes the connection or disappears.</summary>
 	public Task Closed { get; }
+
+	/// <summary>Completes when the hub announces that events flow: the signal the front waits for before it reloads its data.</summary>
+	public Task Ready { get; }
 
 	public int Count(Guid id) => _events.Count(e => e.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
 

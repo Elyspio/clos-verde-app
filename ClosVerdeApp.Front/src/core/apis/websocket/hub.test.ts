@@ -13,6 +13,7 @@ describe("openHub", () => {
 	const stop = vi.fn<() => Promise<void>>();
 	const onResync = vi.fn<() => void>();
 	let lose: () => void;
+	let ready: () => void;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -23,6 +24,9 @@ describe("openHub", () => {
 		vi.spyOn(signalR.HubConnection.prototype, "stop").mockImplementation(stop);
 		vi.spyOn(signalR.HubConnection.prototype, "onclose").mockImplementation((callback) => {
 			lose = () => callback(new Error("lost"));
+		});
+		vi.spyOn(signalR.HubConnection.prototype, "on").mockImplementation((event: string, handler: () => void) => {
+			if (event === "Ready") ready = handler;
 		});
 	});
 
@@ -42,6 +46,7 @@ describe("openHub", () => {
 	it("does not reload the data after a normal start", async () => {
 		openHub("messages", () => {}, onResync);
 		await vi.advanceTimersByTimeAsync(MAX_DELAY);
+		ready();
 
 		expect(start).toHaveBeenCalledTimes(1);
 		expect(onResync).not.toHaveBeenCalled();
@@ -52,6 +57,7 @@ describe("openHub", () => {
 
 		openHub("messages", () => {}, onResync);
 		await vi.advanceTimersByTimeAsync(2 * MAX_DELAY);
+		ready();
 
 		expect(start).toHaveBeenCalledTimes(3);
 		expect(onResync).toHaveBeenCalledTimes(1);
@@ -68,6 +74,21 @@ describe("openHub", () => {
 
 		start.mockResolvedValue();
 		await vi.advanceTimersByTimeAsync(MAX_DELAY);
+		ready();
+		expect(onResync).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not reload the data while the server accepts then closes connections, only once events flow", async () => {
+		openHub("messages", () => {}, onResync);
+		for (let i = 0; i < 10; i += 1) {
+			await vi.advanceTimersByTimeAsync(MAX_DELAY);
+			lose();
+		}
+		await vi.advanceTimersByTimeAsync(MAX_DELAY);
+		expect(start).toHaveBeenCalledTimes(11);
+		expect(onResync).not.toHaveBeenCalled();
+
+		ready();
 		expect(onResync).toHaveBeenCalledTimes(1);
 	});
 

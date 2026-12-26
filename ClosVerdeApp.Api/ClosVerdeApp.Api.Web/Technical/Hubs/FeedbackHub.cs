@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.SignalR;
 
 namespace ClosVerdeApp.Api.Web.Technical.Hubs;
 
@@ -8,6 +7,6 @@ namespace ClosVerdeApp.Api.Web.Technical.Hubs;
 /// Restricted to the realm role <c>admin</c> — only admins can connect and receive events.
 /// </summary>
 [Authorize(Roles = "admin")]
-public sealed class FeedbackHub : Hub<IFeedbackClient>
+public sealed class FeedbackHub : RealtimeHub<IFeedbackClient>
 {
 }

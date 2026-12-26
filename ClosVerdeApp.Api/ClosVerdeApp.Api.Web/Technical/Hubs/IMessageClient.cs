@@ -3,7 +3,7 @@ using ClosVerdeApp.Api.Abstractions.Models.Transports;
 namespace ClosVerdeApp.Api.Web.Technical.Hubs;
 
 /// <summary>Strongly-typed SignalR client contract for the messaging hub.</summary>
-public interface IMessageClient
+public interface IMessageClient : IRealtimeClient
 {
 	Task TopicChanged(TopicChangedEvent change);
 

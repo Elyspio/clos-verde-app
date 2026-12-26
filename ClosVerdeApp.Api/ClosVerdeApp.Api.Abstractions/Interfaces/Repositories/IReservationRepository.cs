@@ -31,7 +31,7 @@ public interface IReservationRepository
 	/// <summary>Force-validate (creator decision). Conditional on Status == Pending. Returns true if applied.</summary>
 	Task<bool> TryForceValidate(Guid id, DateTime atUtc);
 
-	/// <summary>Auto-cancel a Pending reservation whose start date has passed (creator never decided). Returns true if applied.</summary>
+	/// <summary>Conditionally cancels a Pending reservation whose objection is still open and whose start date has passed (creator never decided). Returns true if applied.</summary>
 	Task<bool> TryAutoCancel(Guid id, DateTime atUtc);
 
 	/// <summary>Set the single embedded objection, only if status is still Pending and no objection exists.</summary>
