@@ -36,6 +36,10 @@ export default defineConfig({
 			{ files: ["tests/e2e/**"], rules: { "react/rules-of-hooks": "off" } },
 		],
 	},
+	test: {
+		// tests/e2e belongs to Playwright.
+		include: ["src/**/*.test.ts"],
+	},
 	build: {
 		chunkSizeWarningLimit: 700,
 		rolldownOptions: {

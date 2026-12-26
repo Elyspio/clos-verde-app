@@ -18,6 +18,8 @@ public sealed class MongoFixture : IAsyncLifetime
 		.WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Waiting for connections"))
 		.Build();
 
+	private string _server = null!;
+
 	public IConfiguration Configuration { get; private set; } = null!;
 
 	public async ValueTask InitializeAsync()
@@ -26,15 +28,20 @@ public sealed class MongoFixture : IAsyncLifetime
 
 		var host = _container.Hostname;
 		var port = _container.GetMappedPublicPort(27017);
-		var connectionString = $"mongodb://{host}:{port}/clos_verde_tests";
+		_server = $"mongodb://{host}:{port}";
 
-		Configuration = new ConfigurationBuilder()
-			.AddInMemoryCollection(new Dictionary<string, string?>
-			{
-				["ConnectionStrings:MongoDB"] = connectionString,
-			})
-			.Build();
+		Configuration = ConfigurationFor("clos_verde_tests");
 	}
+
+	/// <summary>Same server, empty database.</summary>
+	public IConfiguration NewDatabase() => ConfigurationFor($"cv_{Guid.NewGuid():N}");
+
+	private IConfiguration ConfigurationFor(string database) => new ConfigurationBuilder()
+		.AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			["ConnectionStrings:MongoDB"] = $"{_server}/{database}",
+		})
+		.Build();
 
 	public async ValueTask DisposeAsync()
 	{

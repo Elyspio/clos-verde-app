@@ -177,7 +177,10 @@ internal class ReservationRepository : BaseRepository<ReservationEntity>, IReser
 		var oid = id.AsObjectId();
 		var filter = Builders<ReservationEntity>.Filter.And(
 			Builders<ReservationEntity>.Filter.Eq(r => r.Id, oid),
-			Builders<ReservationEntity>.Filter.Eq(r => r.Validation.Status, ReservationStatus.Pending));
+			Builders<ReservationEntity>.Filter.Eq(r => r.Validation.Status, ReservationStatus.Pending),
+			// Same conditions as GetPendingExpired: the reservation may have been moved since it was read.
+			Builders<ReservationEntity>.Filter.Ne(r => r.Objection, null),
+			Builders<ReservationEntity>.Filter.Lte(r => r.StartDate, atUtc));
 
 		var update = Builders<ReservationEntity>.Update
 			.Set(r => r.Validation.Status, ReservationStatus.Cancelled)

@@ -24,6 +24,9 @@ public sealed class ReservationValidationScanner(
 	ILogger<ReservationValidationScanner> logger
 ) : BackgroundService
 {
+	/// <summary>A pass that takes longer is abandoned, so that one lost answer cannot stop the scanner for good.</summary>
+	internal TimeSpan PassTimeout { get; init; } = TimeSpan.FromMinutes(1);
+
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
 		logger.LogInformation("ReservationValidationScanner starting");
@@ -35,7 +38,13 @@ public sealed class ReservationValidationScanner(
 
 			try
 			{
-				await ScanOnce();
+				using var pass = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+				pass.CancelAfter(PassTimeout);
+				await ScanOnce(pass.Token).WaitAsync(PassTimeout, CancellationToken.None);
+			}
+			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+			{
+				break;
 			}
 			catch (Exception ex)
 			{
@@ -53,7 +62,8 @@ public sealed class ReservationValidationScanner(
 		}
 	}
 
-	private async Task ScanOnce()
+	/// <summary>Stops between two reservations only: a cancelled reservation is always announced.</summary>
+	private async Task ScanOnce(CancellationToken cancellationToken)
 	{
 		var now = DateTime.UtcNow;
 
@@ -61,6 +71,7 @@ public sealed class ReservationValidationScanner(
 		var due = await reservationRepository.GetPendingDue(now);
 		foreach (var r in due)
 		{
+			cancellationToken.ThrowIfCancellationRequested();
 			var ok = await reservationRepository.TryAutoValidate(r.Id.AsGuid(), now);
 			if (!ok) continue;
 
@@ -73,6 +84,7 @@ public sealed class ReservationValidationScanner(
 		var expired = await reservationRepository.GetPendingExpired(now);
 		foreach (var r in expired)
 		{
+			cancellationToken.ThrowIfCancellationRequested();
 			var ok = await reservationRepository.TryAutoCancel(r.Id.AsGuid(), now);
 			if (!ok) continue;
 

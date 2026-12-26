@@ -10,6 +10,7 @@
 		"check": "vp check",
 		"lint": "vp lint",
 		"fmt": "vp fmt",
+		"test": "vp test run",
 		"refresh-api": "tsx scripts/refresh-api.ts && vp check --fix",
 		"e2e": "pnpm --dir tests/e2e e2e",
 		"e2e:auth": "pnpm --dir tests/e2e e2e:auth",
