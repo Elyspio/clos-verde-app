@@ -4,14 +4,14 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace ClosVerdeApp.Api.Web.Technical.Hubs;
 
-public sealed class ReservationHubPublisher(IHubContext<ReservationHub, IReservationClient> hubContext) : IReservationRealtimePublisher
+public sealed class ReservationHubPublisher(IHubContext<ReservationHub, IReservationClient> hubContext, ILogger<ReservationHubPublisher> logger) : IReservationRealtimePublisher
 {
 	public Task PublishCreated(Reservation reservation) =>
-		hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Created, Reservation = reservation });
+		BestEffortBroadcast.Send(logger, nameof(IReservationClient.ReservationChanged), () => hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Created, Reservation = reservation }));
 
 	public Task PublishUpdated(Reservation reservation) =>
-		hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Updated, Reservation = reservation });
+		BestEffortBroadcast.Send(logger, nameof(IReservationClient.ReservationChanged), () => hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Updated, Reservation = reservation }));
 
 	public Task PublishDeleted(Reservation reservation) =>
-		hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Deleted, Reservation = reservation });
+		BestEffortBroadcast.Send(logger, nameof(IReservationClient.ReservationChanged), () => hubContext.Clients.All.ReservationChanged(new ReservationChangedEvent { Action = RealtimeChangeAction.Deleted, Reservation = reservation }));
 }

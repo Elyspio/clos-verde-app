@@ -7,6 +7,7 @@ using ClosVerdeApp.Api.Abstractions.Models.Entities.Enums;
 using ClosVerdeApp.Api.Adapters.Mongo.Repositories.Base;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Linq;
 
@@ -14,6 +15,12 @@ namespace ClosVerdeApp.Api.Adapters.Mongo.Repositories;
 
 internal class TopicRepository : BaseRepository<TopicEntity>, ITopicRepository
 {
+	/// <summary>
+	/// Shared by every instance, so that MongoDB refuses the second of two concurrent seeds.
+	/// An empty id is replaced by a generated one on insert.
+	/// </summary>
+	private static readonly ObjectId GlobalTopicId = new("676c6f62616c000000000000");
+
 	public TopicRepository(IConfiguration configuration, ILogger<BaseRepository<TopicEntity>> logger) : base(configuration, logger)
 	{
 		CreateIndexIfMissing([nameof(TopicEntity.Kind)]);
@@ -61,6 +68,7 @@ internal class TopicRepository : BaseRepository<TopicEntity>, ITopicRepository
 
 		var entity = new TopicEntity
 		{
+			Id = kind == TopicKind.Global ? GlobalTopicId : ObjectId.Empty,
 			Kind = kind,
 			Name = name.Trim(),
 			CreatedByUserId = createdByUserId,

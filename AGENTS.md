@@ -21,6 +21,7 @@ Run these from `ClosVerdeApp.Front`:
 ### Tests
 
 - Front E2E tests:`pnpm e2e:auth` then `pnpm e2e`
+- Front unit tests: `pnpm test` (`vp test run`)
 - Backend unit/integration tests: `dotnet test --solution ClosVerdeApp.slnx` (xunit.v3 on Microsoft.Testing.Platform; integration tests start MongoDB with Testcontainers, so Docker must be running)
 
 ## Architecture
@@ -45,6 +46,9 @@ Run these from `ClosVerdeApp.Front`:
 - Frontend imports use the `@/` alias for `src/*`.
 - Generated API types live in `ClosVerdeApp.Front/src/core/api/generated`; refresh them with `pnpm refresh-api`.
 - Realtime updates flow through aggregate-level SignalR events such as `ReservationChanged`, `TopicChanged`, and `MessageChanged`; targeted read receipts continue to use `ReadReceiptUpdated`.
+- The app runs on several instances without session affinity. `ConnectionStrings:Redis` (optional on a single instance) is the SignalR backplane, channel prefix `clos-verde-app`; Sentinel through `serviceName=<master>`. Publish events through `BestEffortBroadcast`: losing Redis must only degrade realtime.
+- Hubs are opened with `openHub` (front): WebSocket without negotiation, endless reconnection, then `onResync` reloads the data.
+- Background work and seeds run on every instance: claim each item with a conditional MongoDB update (see `ReservationRepository.TryAutoCancel`) or a fixed `_id`, never with an in-process lock.
 - MongoDB collection names are derived from entity class names by stripping the `Entity` suffix.
 - For MongoDB persistence, prefer NoSQL aggregate modeling with embedded subdocuments or dictionaries inside the owning document instead of relational-style join collections, unless an explicit independent query/use case requires a separate collection.
 - Never update frontend's api client or DTOs manually; always update the backend models and run `pnpm refresh-api` to regenerate them.

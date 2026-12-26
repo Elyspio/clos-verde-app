@@ -39,6 +39,9 @@ public sealed class AppBuilder
 		// access-token cache used by the REST adapter.
 		builder.Services.AddMemoryCache();
 
+		// Kubernetes kills the pod 30 s after SIGTERM, and the telemetry flush comes after this delay.
+		builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(10));
+
 		builder.Services.AddHostedService<TopicSeeder>();
 		builder.Services.AddHostedService<ReservationValidationScanner>();
 
@@ -144,7 +147,7 @@ public sealed class AppBuilder
 
 		builder.Services
 			.AddAppControllers()
-			.AddAppSignalR()
+			.AddAppSignalR(builder.Configuration)
 			.AddAppSwagger();
 
 		builder.Services.SetupCors(builder.Configuration, builder.Environment);

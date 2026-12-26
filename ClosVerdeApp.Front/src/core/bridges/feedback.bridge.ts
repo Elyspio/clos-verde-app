@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { startFeedbackHub, stopFeedbackHub } from "@/core/apis/websocket/feedback";
+import { openFeedbackHub } from "@/core/apis/websocket/feedback";
 import { useIsAdmin } from "@data/client/useIsAdmin";
+import { feedbackKeys } from "@data/feedback/feedback.keys";
 import { feedbackRealtime } from "@data/feedback/feedback.realtime";
 
 /**
@@ -16,12 +17,9 @@ export function useFeedbackBridge(enabled: boolean) {
 	useEffect(() => {
 		if (!enabled || !isAdmin) return;
 
-		void startFeedbackHub({
+		return openFeedbackHub({
 			onFeedbackChanged: (event) => feedbackRealtime.onFeedbackChanged(qc, event),
+			onResync: () => void qc.invalidateQueries({ queryKey: feedbackKeys.all }),
 		});
-
-		return () => {
-			void stopFeedbackHub();
-		};
 	}, [enabled, isAdmin, qc]);
 }
