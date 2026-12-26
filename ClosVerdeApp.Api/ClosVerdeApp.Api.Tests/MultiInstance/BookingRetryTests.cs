@@ -10,6 +10,8 @@ public sealed class BookingRetryTests(ClusterFixture cluster) : IClassFixture<Cl
 {
 	[Theory]
 	[InlineData("insert", "{ errorCode: 112 }")] // WriteConflict
+	[InlineData("aggregate", "{ errorCode: 112 }")] // The search for an overlap
+	[InlineData("commitTransaction", "{ errorCode: 251 }")] // NoSuchTransaction: nothing was committed
 	[InlineData("commitTransaction", "{ closeConnection: true }")]
 	[InlineData("commitTransaction", "{ writeConcernError: { code: 91, errmsg: 'committed, but the primary is shutting down' } }")]
 	[InlineData("commitTransaction", "{ blockConnection: true, blockTimeMS: 15000 }")] // Longer than the socket timeout

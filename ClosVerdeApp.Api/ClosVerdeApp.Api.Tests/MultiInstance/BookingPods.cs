@@ -20,9 +20,9 @@ public sealed class BookingPods(ApiInstance first, ApiInstance second, List<Http
 
 	private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-	public static async Task<BookingPods> Start(ClusterFixture cluster)
+	public static async Task<BookingPods> Start(ClusterFixture cluster, string? mongo = null)
 	{
-		var (first, second) = await cluster.LaunchTwo(cluster.NewDatabase());
+		var (first, second) = await cluster.LaunchTwo(mongo ?? cluster.NewDatabase());
 		var clients = Enumerable.Range(0, Clients)
 			.Select(i => (i % 2 == 0 ? first : second).CreateClient(cluster.Keycloak.CreateToken(Guid.NewGuid(), $"User {i}")))
 			.ToList();

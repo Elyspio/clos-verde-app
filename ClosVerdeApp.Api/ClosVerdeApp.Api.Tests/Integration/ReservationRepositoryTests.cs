@@ -39,6 +39,25 @@ public sealed class ReservationRepositoryTests(MongoFixture mongo)
 			.Build());
 	}
 
+	/// <summary>The driver then describes the member of the replica set as a standalone cluster.</summary>
+	[Fact]
+	public async Task SimultaneousBookingsThroughADirectConnectionLeaveOne()
+	{
+		var configuration = mongo.NewDatabaseWithDirectConnection();
+		var repositories = new[] { Repository(configuration), Repository(configuration) };
+
+		for (var round = 0; round < 5; round++)
+		{
+			var start = Start.AddDays(round);
+			var bookings = Enumerable.Range(0, 10).Select(i => Task.Run(() => repositories[i % 2].Create(
+				new ReservationUserRef { Id = Guid.NewGuid(), DisplayName = $"User {i}" }, start, start.AddHours(1), null, ReservationStatus.Pending, start))).ToList();
+			await Task.WhenAll(bookings).ContinueWith(_ => { }, TaskScheduler.Default);
+
+			bookings.Count(booking => booking.IsCompletedSuccessfully).ShouldBe(1);
+			bookings.Where(booking => booking.IsFaulted).ShouldAllBe(booking => booking.Exception!.InnerException is PeriodTakenException);
+		}
+	}
+
 	[Fact]
 	public async Task MovingADeletedReservationIsNotFound()
 	{

@@ -20,7 +20,7 @@ public sealed class MongoReplicaSet : IAsyncDisposable
 	{
 		_ports = FreePorts(members);
 		var mongods = _ports.Select(port =>
-			$"mkdir -p /data/{port} && mongod --replSet rs --port {port} --dbpath /data/{port} --bind_ip_all --wiredTigerCacheSizeGB 0.25 --setParameter enableTestCommands=1 &");
+			$"mkdir -p /data/{port} && exec mongod --replSet rs --port {port} --dbpath /data/{port} --bind_ip_all --wiredTigerCacheSizeGB 0.25 --setParameter enableTestCommands=1 & echo $! > /data/{port}.pid");
 		_container = _ports
 			.Aggregate(new ContainerBuilder("mongo:7"), (builder, port) => builder.WithPortBinding(port, port))
 			.WithEntrypoint("bash", "-c", $"{string.Join('\n', mongods)}\nwait")
@@ -31,6 +31,9 @@ public sealed class MongoReplicaSet : IAsyncDisposable
 	/// <summary>Same shape as in production: every host, no <c>replicaSet</c> option.</summary>
 	public string ConnectionString(string database) =>
 		$"mongodb://{string.Join(',', _ports.Select(port => $"127.0.0.1:{port}"))}/{database}";
+
+	/// <summary>The primary alone, without discovery of the other members.</summary>
+	public string DirectConnectionString(string database) => $"mongodb://127.0.0.1:{_ports[0]}/{database}?directConnection=true";
 
 	public async Task StartAsync()
 	{
@@ -52,6 +55,13 @@ public sealed class MongoReplicaSet : IAsyncDisposable
 			["mode"] = new BsonDocument("times", 1),
 			["data"] = new BsonDocument("failCommands", new BsonArray { command }).Merge(failure),
 		});
+	}
+
+	/// <summary>The primary stops answering with its connections still open, as when its node loses power. It does not come back.</summary>
+	public async Task FreezePrimary()
+	{
+		var frozen = await _container.ExecAsync(["bash", "-c", $"pid=$(cat /data/{_ports[0]}.pid); kill -STOP $pid && sleep 0.1 && grep -q '^State:.*T' /proc/$pid/status"]);
+		if (frozen.ExitCode != 0) throw new InvalidOperationException($"The primary is not frozen: {frozen.Stderr}");
 	}
 
 	public ValueTask DisposeAsync() => _container.DisposeAsync();

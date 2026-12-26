@@ -24,10 +24,15 @@ public sealed class MongoFixture : IAsyncLifetime
 	/// <summary>Same server, empty database.</summary>
 	public IConfiguration NewDatabase() => ConfigurationFor($"cv_{Guid.NewGuid():N}");
 
-	private IConfiguration ConfigurationFor(string database) => new ConfigurationBuilder()
+	/// <summary>Empty database, reached with <c>directConnection=true</c>.</summary>
+	public IConfiguration NewDatabaseWithDirectConnection() => Configure(_mongo.DirectConnectionString($"cv_{Guid.NewGuid():N}"));
+
+	private IConfiguration ConfigurationFor(string database) => Configure(_mongo.ConnectionString(database));
+
+	private static IConfiguration Configure(string connectionString) => new ConfigurationBuilder()
 		.AddInMemoryCollection(new Dictionary<string, string?>
 		{
-			["ConnectionStrings:MongoDB"] = _mongo.ConnectionString(database),
+			["ConnectionStrings:MongoDB"] = connectionString,
 		})
 		.Build();
 

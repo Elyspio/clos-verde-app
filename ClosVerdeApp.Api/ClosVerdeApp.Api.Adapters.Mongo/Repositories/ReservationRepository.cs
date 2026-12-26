@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net;
 using Elyspio.Utils.Telemetry;
 using ClosVerdeApp.Api.Abstractions.Common.Extensions;
 using ClosVerdeApp.Api.Abstractions.Common.Helpers;
@@ -10,7 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Servers;
 using MongoDB.Driver.Linq;
 
 namespace ClosVerdeApp.Api.Adapters.Mongo.Repositories;
@@ -18,6 +20,9 @@ namespace ClosVerdeApp.Api.Adapters.Mongo.Repositories;
 internal class ReservationRepository : BaseRepository<ReservationEntity>, IReservationRepository
 {
 	private static readonly TransactionOptions CalendarTransaction = new(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority);
+
+	/// <summary>No attempt starts later than this: the public proxy gives up after 30 s, and the user would not know that the booking was stored.</summary>
+	private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(20);
 
 	/// <summary>The only document of its collection: every write that takes a period modifies it.</summary>
 	private static readonly BsonDocument CalendarLockId = new("_id", "calendar");
@@ -222,7 +227,10 @@ internal class ReservationRepository : BaseRepository<ReservationEntity>, IReser
 
 	private IMongoCollection<BsonDocument> CalendarLock => EntityCollection.Database.GetCollection<BsonDocument>("CalendarLock");
 
-	private bool IsStandalone => EntityCollection.Database.Client.Cluster.Description.Type == ClusterType.Standalone;
+	/// <summary>
+	/// Not the type of the cluster, which is also Standalone for a member of a replica set reached with <c>directConnection=true</c>.
+	/// </summary>
+	private bool IsStandalone => EntityCollection.Database.Client.Cluster.Description.Servers.Any(server => server.Type == ServerType.Standalone);
 
 	/// <summary>
 	/// Checks the period and writes in one transaction. Two transactions that overlap in time conflict on the calendar
@@ -230,12 +238,32 @@ internal class ReservationRepository : BaseRepository<ReservationEntity>, IReser
 	/// <paramref name="write"/> can therefore run several times, and must do nothing but write to MongoDB.
 	/// </summary>
 	/// <exception cref="PeriodTakenException">Nothing was written.</exception>
+	/// <exception cref="HttpException">503: the calendar stayed locked or MongoDB had no primary, and nothing was written.</exception>
 	private async Task<T> WriteIfPeriodIsFree<T>(DateTime start, DateTime end, ObjectId? excludedId, Func<IClientSessionHandle, Task<T>> write)
 	{
+		var waited = Stopwatch.StartNew();
 		using var session = await EntityCollection.Database.Client.StartSessionAsync();
 		return IsStandalone
 			? await CheckThenWrite()
-			: await session.WithTransactionAsync((_, _) => CheckThenWrite(), CalendarTransaction);
+			: await session.WithTransactionAsync((_, _) => Attempt(), CalendarTransaction);
+
+		async Task<T> Attempt()
+		{
+			// An attempt only starts again when the previous one stored nothing.
+			if (waited.Elapsed > MaxWait)
+				throw new HttpException(HttpStatusCode.ServiceUnavailable, "Le calendrier est momentanément indisponible : rien n'a été enregistré, réessayez dans une minute.");
+
+			try
+			{
+				return await CheckThenWrite();
+			}
+			catch (MongoException e) when (e is MongoConnectionPoolPausedException or MongoConnectionException)
+			{
+				// The primary is lost, and the commit has not started. The driver does not repeat the transaction by itself in every case.
+				e.AddErrorLabel("TransientTransactionError");
+				throw;
+			}
+		}
 
 		async Task<T> CheckThenWrite()
 		{
