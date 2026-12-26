@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using StackExchange.Redis;
 
 namespace ClosVerdeApp.Api.Web.Technical.Extensions;
 
@@ -56,10 +57,16 @@ public static class ApiExtentions
 	///     Setup SignalR configuration
 	/// </summary>
 	/// <param name="services"></param>
+	/// <param name="configuration"></param>
 	/// <returns></returns>
-	public static IServiceCollection AddAppSignalR(this IServiceCollection services)
+	public static IServiceCollection AddAppSignalR(this IServiceCollection services, IConfiguration configuration)
 	{
-		services.AddSignalR(options => { options.EnableDetailedErrors = true; })
+		var signalR = services.AddSignalR(options =>
+			{
+				options.EnableDetailedErrors = true;
+				// The front gives up on a silent server after 20 s (see hub.ts): two missed pings.
+				options.KeepAliveInterval = TimeSpan.FromSeconds(10);
+			})
 			.AddJsonProtocol(options =>
 				{
 					options.PayloadSerializerOptions.IncludeFields = true;
@@ -68,6 +75,22 @@ public static class ApiExtentions
 					options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
 				}
 			);
+
+		// Several instances: an event is raised on one of them while its clients may be connected to another,
+		// so events go through Redis. A connection string with serviceName=<master> and the Sentinel endpoints
+		// follows failovers. Without a connection string, the application runs on a single instance.
+		var redis = configuration.GetConnectionString("Redis");
+		if (!string.IsNullOrWhiteSpace(redis))
+		{
+			signalR.AddStackExchangeRedis(redis, options =>
+			{
+				options.Configuration.ChannelPrefix = RedisChannel.Literal("clos-verde-app");
+				// SignalR subscribes once, right after its first connection. If Redis is down at that moment the
+				// connection must fail, so that the next client retries it, instead of staying without subscription.
+				options.Configuration.AbortOnConnectFail = true;
+			});
+		}
+
 		services.AddSingleton<IReservationRealtimePublisher, ReservationHubPublisher>();
 		services.AddSingleton<IMessageRealtimePublisher, MessageHubPublisher>();
 		services.AddSingleton<IFeedbackRealtimePublisher, FeedbackHubPublisher>();
