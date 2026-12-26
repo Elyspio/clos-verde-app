@@ -123,10 +123,6 @@ public class ReservationService : IReservationService
 
 		ValidatePeriod(startUtc, endUtc);
 
-		var overlapping = await _reservationRepository.GetOverlapping(startUtc, endUtc);
-		if (overlapping.Count > 0)
-			ThrowConflict(overlapping[0]);
-
 		var opts = _options.CurrentValue;
 		var now = DateTime.UtcNow;
 
@@ -136,13 +132,13 @@ public class ReservationService : IReservationService
 			? now
 			: now + TimeSpan.FromTicks(Math.Min(opts.ValidationDelay.Ticks, (startUtc - now).Ticks));
 
-		var entity = await _reservationRepository.Create(
+		var entity = await RefuseTakenPeriod(_reservationRepository.Create(
 			new ReservationUserRef { Id = ownerId, DisplayName = ownerName },
 			startUtc,
 			endUtc,
 			request.Note,
 			status,
-			deadline);
+			deadline));
 
 		var reservation = ToTransport(entity);
 		await _reservationRealtimePublisher.PublishCreated(reservation);
@@ -171,17 +167,13 @@ public class ReservationService : IReservationService
 
 		ValidatePeriod(startUtc, endUtc);
 
-		var overlapping = await _reservationRepository.GetOverlapping(startUtc, endUtc, id);
-		if (overlapping.Count > 0)
-			ThrowConflict(overlapping[0]);
-
 		var opts = _options.CurrentValue;
 		var now = DateTime.UtcNow;
 		var newDeadline = startUtc <= now
 			? now
 			: now + TimeSpan.FromTicks(Math.Min(opts.ValidationDelay.Ticks, (startUtc - now).Ticks));
 
-		var updated = await _reservationRepository.Update(id, startUtc, endUtc, request.Note, newDeadline);
+		var updated = await RefuseTakenPeriod(_reservationRepository.Update(id, startUtc, endUtc, request.Note, newDeadline));
 
 		// Editing a reservation invalidates objections that referred to the old period.
 		// Drop them, reset the counter, and post a system message in the linked topic if any.
@@ -295,9 +287,19 @@ public class ReservationService : IReservationService
 			throw new HttpException.BadRequest("La période doit être dans le présent ou le futur.");
 	}
 
-	private static void ThrowConflict(ReservationEntity conflict) =>
-		throw new HttpException.Conflict(
-			$"La place est déjà réservée {ReservationPeriodFormatter.Format(conflict.StartDate, conflict.EndDate).ToLowerInvariant()} par {conflict.User.DisplayName}.");
+	private static async Task<ReservationEntity> RefuseTakenPeriod(Task<ReservationEntity> booking)
+	{
+		try
+		{
+			return await booking;
+		}
+		catch (PeriodTakenException e)
+		{
+			var conflict = e.Reservation;
+			throw new HttpException.Conflict(
+				$"La place est déjà réservée {ReservationPeriodFormatter.Format(conflict.StartDate, conflict.EndDate).ToLowerInvariant()} par {conflict.User.DisplayName}.");
+		}
+	}
 
 	private static Reservation ToTransport(ReservationEntity e) => new()
 	{

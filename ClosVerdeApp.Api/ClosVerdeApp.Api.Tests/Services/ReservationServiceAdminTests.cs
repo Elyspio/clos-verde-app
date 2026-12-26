@@ -149,6 +149,7 @@ public class ReservationServiceAdminTests
 		reservation.User.Id.ShouldBe(targetId);
 		reservation.User.DisplayName.ShouldBe("Bob");
 		harness.Publisher.Created.ShouldHaveSingleItem();
+		harness.Dispatcher.Enqueued.ShouldHaveSingleItem();
 	}
 
 	[Fact]
@@ -182,6 +183,25 @@ public class ReservationServiceAdminTests
 			isAdmin: true));
 
 		ex.ShouldBeOfType<HttpException.BadRequest>();
+	}
+
+	[Fact]
+	public async Task RefusedPeriodIsNotAnnounced()
+	{
+		var harness = new Harness();
+		var moved = harness.Repo.Seed(Guid.NewGuid(), "Bob", ReservationStatus.Pending);
+		harness.Repo.Taken = harness.Repo.Seed(Guid.NewGuid(), "Carol", ReservationStatus.Validated);
+		var request = new CreateReservationRequest { StartDate = harness.Repo.Taken.StartDate, EndDate = harness.Repo.Taken.EndDate };
+
+		var create = await Should.ThrowAsync<HttpException.Conflict>(() => harness.Service.Create(request, Guid.NewGuid(), "Alice"));
+		var update = await Should.ThrowAsync<HttpException.Conflict>(() => harness.Service.Update(moved.Id.AsGuid(), request, moved.User.Id));
+
+		create.Message.ShouldStartWith("La place est déjà réservée du ");
+		create.Message.ShouldEndWith(" par Carol.");
+		update.Message.ShouldBe(create.Message);
+		harness.Publisher.Created.ShouldBeEmpty();
+		harness.Publisher.Updated.ShouldBeEmpty();
+		harness.Dispatcher.Enqueued.ShouldBeEmpty();
 	}
 
 	private sealed class Harness
@@ -219,8 +239,10 @@ public class ReservationServiceAdminTests
 
 	private sealed class FakeBackgroundDispatcher : IBackgroundDispatcher
 	{
-		// No-op: the enqueued push fan-out is irrelevant here (and the push service is not wired up).
-		public void Enqueue(Func<CancellationToken, Task> work, string description) { }
+		public List<string> Enqueued { get; } = [];
+
+		// Not run: the push service is not wired up.
+		public void Enqueue(Func<CancellationToken, Task> work, string description) => Enqueued.Add(description);
 	}
 
 	private sealed class FakeReservationPublisher : IReservationRealtimePublisher
@@ -259,6 +281,9 @@ public class ReservationServiceAdminTests
 	{
 		public List<ReservationEntity> Items { get; } = [];
 
+		/// <summary>When set, every period overlaps this reservation.</summary>
+		public ReservationEntity? Taken { get; set; }
+
 		public ReservationEntity Seed(Guid ownerId, string displayName, ReservationStatus status)
 		{
 			var entity = new ReservationEntity
@@ -276,11 +301,9 @@ public class ReservationServiceAdminTests
 		public Task<ReservationEntity?> GetById(Guid id) =>
 			Task.FromResult(Items.FirstOrDefault(r => r.Id.AsGuid() == id));
 
-		public Task<List<ReservationEntity>> GetOverlapping(DateTime start, DateTime end, Guid? excludeId = null) =>
-			Task.FromResult(new List<ReservationEntity>());
-
 		public Task<ReservationEntity> Update(Guid id, DateTime start, DateTime end, string? note, DateTime newDeadline)
 		{
+			if (Taken is not null) return Task.FromException<ReservationEntity>(new PeriodTakenException(Taken));
 			var entity = Items.First(r => r.Id.AsGuid() == id);
 			entity.StartDate = start;
 			entity.EndDate = end;
@@ -308,6 +331,7 @@ public class ReservationServiceAdminTests
 
 		public Task<ReservationEntity> Create(ReservationUserRef user, DateTime start, DateTime end, string? note, ReservationStatus status, DateTime validationDeadline)
 		{
+			if (Taken is not null) return Task.FromException<ReservationEntity>(new PeriodTakenException(Taken));
 			var entity = new ReservationEntity
 			{
 				Id = ObjectId.GenerateNewId(),
@@ -330,6 +354,5 @@ public class ReservationServiceAdminTests
 		public Task<bool> TryAutoCancel(Guid id, DateTime atUtc) => throw new NotSupportedException();
 		public Task<bool> TrySetObjection(Guid id, ReservationObjectionEntity objection) => throw new NotSupportedException();
 		public Task<bool> TrySetTopicId(Guid id, Guid topicId) => throw new NotSupportedException();
-		public Task<bool> ExistsConflictingValidatedOrPending(DateTime start, DateTime end, Guid? excludeId) => throw new NotSupportedException();
 	}
 }
