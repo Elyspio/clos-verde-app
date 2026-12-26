@@ -1,3 +1,4 @@
+using ClosVerdeApp.Api.Abstractions.Exceptions;
 using ClosVerdeApp.Api.Abstractions.Models.Entities;
 using ClosVerdeApp.Api.Abstractions.Models.Entities.Enums;
 
@@ -8,9 +9,10 @@ public interface IReservationRepository
 {
 	Task<List<ReservationEntity>> GetInRange(DateTime from, DateTime to);
 	Task<List<ReservationEntity>> GetAll();
-	Task<List<ReservationEntity>> GetOverlapping(DateTime start, DateTime end, Guid? excludeId = null);
 	Task<ReservationEntity?> GetById(Guid id);
 
+	/// <summary>Books the period. Of two simultaneous calls for overlapping periods, on any instance, one is refused.</summary>
+	/// <exception cref="PeriodTakenException">The period overlaps a reservation that is not cancelled.</exception>
 	Task<ReservationEntity> Create(
 		ReservationUserRef user,
 		DateTime start,
@@ -19,6 +21,8 @@ public interface IReservationRepository
 		ReservationStatus status,
 		DateTime validationDeadline);
 
+	/// <summary>Moves the reservation, with the same guarantee as <see cref="Create"/>.</summary>
+	/// <exception cref="PeriodTakenException">The period overlaps another reservation that is not cancelled.</exception>
 	Task<ReservationEntity> Update(Guid id, DateTime start, DateTime end, string? note, DateTime newDeadline);
 	Task Delete(Guid id);
 
@@ -42,6 +46,4 @@ public interface IReservationRepository
 
 	/// <summary>Set TopicId only if currently null. Returns true on success.</summary>
 	Task<bool> TrySetTopicId(Guid id, Guid topicId);
-
-	Task<bool> ExistsConflictingValidatedOrPending(DateTime start, DateTime end, Guid? excludeId);
 }

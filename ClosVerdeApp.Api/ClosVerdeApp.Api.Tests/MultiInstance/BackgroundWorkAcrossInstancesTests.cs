@@ -56,7 +56,7 @@ public sealed class BackgroundWorkAcrossInstancesTests(MongoFixture mongo)
 		for (var i = 0; i < count; i++)
 		{
 			var user = new ReservationUserRef { Id = Guid.NewGuid(), DisplayName = $"User {i}" };
-			var reservation = await reservations.Create(user, now.AddHours(-1), now.AddHours(1), null, ReservationStatus.Pending, now.AddHours(-1));
+			var reservation = await reservations.Create(user, now.AddMinutes(-i - 1), now.AddMinutes(-i), null, ReservationStatus.Pending, now.AddHours(-1));
 			await reservations.TrySetObjection(reservation.Id.AsGuid(), new ReservationObjectionEntity { User = user });
 			var topic = await topics.Create(TopicKind.Reservation, $"Salon {i}", null, null, reservation.Id.AsGuid());
 			await reservations.TrySetTopicId(reservation.Id.AsGuid(), topic.Id.AsGuid());
@@ -80,9 +80,9 @@ public sealed class BackgroundWorkAcrossInstancesTests(MongoFixture mongo)
 		await using var pod = Pod(mongo.NewDatabase());
 		var reservations = pod.GetRequiredService<IReservationRepository>();
 		var now = DateTime.UtcNow;
-		var moved = await CreateExpired();
-		var cleared = await CreateExpired();
-		var expired = await CreateExpired();
+		var moved = await CreateExpired(1);
+		var cleared = await CreateExpired(2);
+		var expired = await CreateExpired(3);
 
 		await reservations.Update(moved, now.AddDays(1), now.AddDays(2), null, now.AddHours(1));
 		await reservations.ClearObjection(cleared);
@@ -91,10 +91,10 @@ public sealed class BackgroundWorkAcrossInstancesTests(MongoFixture mongo)
 		(await reservations.TryAutoCancel(cleared, now)).ShouldBeFalse();
 		(await reservations.TryAutoCancel(expired, now)).ShouldBeTrue();
 
-		async Task<Guid> CreateExpired()
+		async Task<Guid> CreateExpired(int hoursAgo)
 		{
 			var user = new ReservationUserRef { Id = Guid.NewGuid(), DisplayName = "Alice" };
-			var id = (await reservations.Create(user, now.AddHours(-1), now.AddHours(1), null, ReservationStatus.Pending, now.AddHours(-1))).Id.AsGuid();
+			var id = (await reservations.Create(user, now.AddHours(-hoursAgo), now.AddHours(1 - hoursAgo), null, ReservationStatus.Pending, now.AddHours(-1))).Id.AsGuid();
 			(await reservations.TrySetObjection(id, new ReservationObjectionEntity { User = user })).ShouldBeTrue();
 			return id;
 		}

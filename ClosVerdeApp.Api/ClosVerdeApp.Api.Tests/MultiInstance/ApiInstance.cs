@@ -161,6 +161,8 @@ public sealed class HubListener : IAsyncDisposable
 	/// <summary>Completes when the hub announces that events flow: the signal the front waits for before it reloads its data.</summary>
 	public Task Ready { get; }
 
+	public int Total => _events.Count;
+
 	public int Count(Guid id) => _events.Count(e => e.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
 
 	public Task WaitFor(Guid id, TimeSpan? timeout = null) =>

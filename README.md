@@ -24,7 +24,7 @@ ClosVerdeApp is a full-stack reservation app built with **.NET 11**, **Aspire**,
 - .NET 11 SDK
 - Node.js 26+
 - pnpm 12
-- MongoDB when running the API outside Aspire
+- MongoDB when running the API outside Aspire: a standalone server is enough for development, a replica set is required in production (transactions)
 
 ## Local development
 
