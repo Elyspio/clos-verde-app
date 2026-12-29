@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Fond bleu avec bords arrondis (squircle) -->
-  <rect width="512" height="512" rx="110" fill="#2563EB"/>
-  <!-- Icône de la maison blanche -->
-  <path d="M256 140 L100 280 H148 V400 H364 V280 H412 Z" fill="#FFFFFF"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#2563EB" d="M32 63Q5 41 5 27A27 26 0 1 1 59 27Q59 41 32 63"/><path fill="#ffffff" d="M21 43V11H34A12 12 0 0 1 34 35H29V43Z"/><circle fill="#2563EB" cx="34" cy="23" r="5"/></svg>
